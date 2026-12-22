@@ -65,7 +65,28 @@ spec:
           periodSeconds: 10
           successThreshold: 1
           timeoutSeconds: 1
-        resources: {}
+        startupProbe:
+          failureThreshold: 24
+          httpGet:
+            path: /ping
+            port: 8000
+            scheme: HTTP
+          periodSeconds: 5
+          timeoutSeconds: 5
+        # /ping does not touch Postgres, so a slow database never restarts this pod.
+        livenessProbe:
+          failureThreshold: 5
+          httpGet:
+            path: /ping
+            port: 8000
+            scheme: HTTP
+          periodSeconds: 15
+          timeoutSeconds: 5
+        resources:
+          requests:
+            memory: 150Mi
+          limits:
+            memory: 400Mi
         terminationMessagePath: /dev/termination-log
         terminationMessagePolicy: File
       dnsPolicy: ClusterFirst
