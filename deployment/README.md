@@ -1,12 +1,40 @@
 # Inbest postcodes.io: what runs and how to refresh the data
 
-**Production does not run code from this repository.** Deployment `postcodes-api`
-(namespace `production`, service `postcodesio`) runs upstream's published image
-`idealpostcodes/postcodes.io:release-<version>`. The two files here are the live
-manifests, exported from the cluster on 2026-11-19, so the repo matches production.
+**Production does not run the application code in this repository.** Deployment
+`postcodes-api` (namespace `production`, service `postcodesio`) runs upstream's
+published image `idealpostcodes/postcodes.io:release-<version>` with one file
+replaced, built from `image/` (next section). The manifests here are the live ones.
 
 Callers: welfare and cmsApi (`http://postcodesio.production.svc.cluster.local`,
 public `https://postcodes.inbest.ai`), councilTaxBands (water provider gate).
+
+## Our image
+
+Upstream logs the full address of every request, and the address holds the
+resident's postcode. `image/logger.js` replaces upstream's `config/logger.js`: it logs
+the route pattern (`GET /postcodes/:postcode 200 3.1 ms`), and leaves out successful
+health checks. Upstream has no setting for this (TECH-5725).
+
+**A new upstream version needs this image built again**, or the postcodes come back:
+
+1. Set the new version and its digest in `image/Dockerfile`. Compare upstream's new
+   `/app/dist/config/logger.js` and `/app/dist/config/renderer.js` with what
+   `image/logger.js` expects.
+2. Build, test, push (tag: upstream version, then our build number):
+
+   ```sh
+   cd deployment/image
+   IMAGE=gcr.io/inbestcloud/postcodes-api:<version>-inbest1
+   docker build -t $IMAGE .
+   docker run --rm -v "$PWD/test.js:/tmp/test.js:ro" $IMAGE node /tmp/test.js   # expect PASS
+   docker push $IMAGE
+   ```
+
+   The test needs no database. It calls every route that takes a value in its path
+   and fails if a postcode reaches the log.
+3. Put the tag in `deployment.yml`.
+
+To undo: set the image back to `idealpostcodes/postcodes.io:release-20.1.0`.
 
 ## Data
 
@@ -48,7 +76,8 @@ tag of that same release with it (the schema changes between majors).
    Never run its validation on all postcodes against the shared pod (435 MiB limit).
 5. **Switch, back to back:** swap the water tables; set `POSTGRES_DB` in
    `postgres-env-file` to the new name; `kubectl set image deploy/postcodes-api -n
-   production '*=idealpostcodes/postcodes.io:release-<version>'`. Check
+   production '*=gcr.io/inbestcloud/postcodes-api:<version>-inbest1'` (built as in
+   "Our image", never upstream's image directly). Check
    `https://postcodes.inbest.ai/postcodes/SW1A1AA` and the ctbands logs.
 6. **Rollback:** the same three steps reversed. Drop the old database and the old
    water table once you are happy (2026-11-19: dropped the same day).
