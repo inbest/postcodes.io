@@ -6,6 +6,8 @@ metadata:
   labels:
     app: postcodes-api
 spec:
+  # A new pod needs up to about 100 s before the load balancer sends it traffic.
+  minReadySeconds: 120
   progressDeadlineSeconds: 600
   replicas: 1
   revisionHistoryLimit: 10
@@ -49,9 +51,15 @@ spec:
             configMapKeyRef:
               key: POSTGRES_PORT
               name: postgres-env-file
-        image: idealpostcodes/postcodes.io:release-20.1.0
+        # Supplier's image with our logger, see README.md "Our image".
+        image: gcr.io/inbestcloud/postcodes-api:20.1.0-inbest1
         imagePullPolicy: Always
         name: postcodes-api
+        # The app stops at once on SIGTERM, so keep serving until traffic has moved.
+        lifecycle:
+          preStop:
+            sleep:
+              seconds: 15
         ports:
         - containerPort: 8000
           protocol: TCP
